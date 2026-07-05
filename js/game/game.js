@@ -5,8 +5,10 @@ import { VIEW_W, VIEW_H, TILE, GAME_TIME, TIME_PER_LEVEL, TIME_CAP, RETRY_TIME, 
 import { input } from '../engine/input.js';
 import { audio } from '../engine/audio.js';
 import { Camera } from '../engine/camera.js';
+import { takePadEvent, snapshotPadButtons, newPadPress } from '../engine/gamepad.js';
+import { settings, saveSettings, resetPadMap } from '../settings.js';
 import { Level } from './level.js';
-import { Player } from './player.js';
+import { Player, updateArrows, drawArrows } from './player.js';
 import { Enemy, updateBolts, drawBolts } from './enemies.js';
 import { AutoPilot } from './autopilot.js';
 import { effects } from './effects.js';
@@ -14,7 +16,8 @@ import { LEVELS } from '../levels/levels.js';
 import { INTRO, ENDING } from './cutscenes.js';
 import {
   drawHUD, drawTitle, drawLevelCard, drawPause, drawGameOver, drawVictory,
-  drawHowTo, drawLangScreen, drawInventory, Menu, CutscenePlayer, fmtTime,
+  drawHowTo, drawLangScreen, drawInventory, drawSettings, drawPadMap,
+  Menu, CutscenePlayer, fmtTime,
 } from './ui.js';
 import { L, LANGS, setLang, initLang, hintTxt } from '../lang.js';
 
@@ -35,6 +38,7 @@ export class Game {
     this.level = null;
     this.enemies = [];
     this.bolts = [];
+    this.arrows = [];
     this.levelIndex = 0;
     this.timeLeft = GAME_TIME;
     this.timeFrozen = false;
@@ -91,8 +95,29 @@ export class Game {
     }
     items.push({ id: 'demo', label: L.demoMode });
     items.push({ id: 'howto', label: L.howToPlay });
+    items.push({ id: 'settings', label: L.settingsItem });
     items.push({ id: 'lang', label: L.language });
     this.titleMenu = new Menu(items);
+  }
+
+  buildSettingsMenu() {
+    const onOff = (v) => v ? L.stOn : L.stOff;
+    this.settingsMenu = new Menu([
+      { id: 'touch', label: L.stTouch(onOff(settings.touchAlways)) },
+      { id: 'inputs', label: L.stInputs(onOff(settings.showInputs)) },
+      { id: 'padmap', label: L.stPadMap },
+      { id: 'back', label: L.stBack },
+    ]);
+  }
+
+  buildPadMapMenu() {
+    const items = Object.keys(L.padActions).map(a => ({
+      id: a,
+      label: `${L.padActions[a]}  —  ${L.pmBtn(settings.padMap[a])}`,
+    }));
+    items.push({ id: 'reset', label: L.pmReset });
+    items.push({ id: 'back', label: L.stBack });
+    this.padMapMenu = new Menu(items);
   }
 
   startDemo() {
@@ -162,6 +187,7 @@ export class Game {
     }
     this.autopilot = this.demo ? new AutoPilot(this) : null;
     this.bolts = [];
+    this.arrows = [];
     this.bossDefeated = !!(this.levelStates[i] && this.levelStates[i].bossDefeated);
     this.checkpoint = { x: this.player.body.x, y: this.player.body.y };
     this.camera.snapTo({ x: this.player.feetX, y: this.player.feetY }, this.level);
@@ -243,7 +269,7 @@ export class Game {
     this.carry.maxHp = this.player.maxHp;
     this.carry.hasSword = this.player.hasSword;
     this.levelStates[this.levelIndex] = this.captureLevelState();
-    this.addTime(TIME_PER_LEVEL);          // each level pours sand back
+    this.addTime(this.level.def.timeBonus || TIME_PER_LEVEL);  // each level pours sand back
     audio.sfx('fanfare');
     if (this.levelIndex + 1 < LEVELS.length) {
       this.loadLevel(this.levelIndex + 1);
@@ -320,7 +346,43 @@ export class Game {
 
   setCheckpoint(x, y) { this.checkpoint = { x, y }; }
   addTime(s) { this.timeLeft = Math.min(this.timeLeft + s, TIME_CAP); }
+
+  // Direct screen taps (tablets): menu items are tappable, and the
+  // "press Enter" screens advance on any tap.
+  tapAt(x, y) {
+    const menu = {
+      title: this.titleMenu,
+      lang: this.langMenu,
+      pause: this.pauseMenu,
+      gameover: this.gameOverMenu,
+      victory: this.victoryMenu,
+      settings: this.settingsMenu,
+      padmap: this.padListen ? null : this.padMapMenu,
+    }[this.state];
+    if (menu && menu.tap(x, y)) return;
+    if (this.invOpen) { this.invOpen = false; audio.sfx('menu'); return; }
+    if (['levelcard', 'intro', 'ending', 'howto'].includes(this.state)) {
+      input.pressTap();
+    }
+  }
   showHint(txt, dur = 4.5) { this.hintText = txt; this.hintT = dur; }
+
+  // tapping the hotbar sword/bow tile during play swaps weapons (tablets/mouse);
+  // rects are refreshed by drawHotbar every frame
+  tapHotbar(x, y) {
+    if (this.state !== 'play' || !this.player) return false;
+    for (const r of (this.hotbarRects || [])) {
+      if (x < r.x || x > r.x + r.w || y < r.y || y > r.y + r.h) continue;
+      if ((r.id === 'sword' || r.id === 'bow') && this.player.hasItem('bow') &&
+          this.player.activeWeapon !== r.id) {
+        this.player.activeWeapon = r.id;
+        audio.sfx('draw');
+        return true;
+      }
+      return false;
+    }
+    return false;
+  }
 
   // =====================================================================
   update(dt) {
@@ -335,6 +397,14 @@ export class Game {
     }
 
     if (input.pressed('mute')) { const m = audio.toggleMute(); this.showHint(m ? L.muted : L.soundOn, 1.2); }
+
+    // toast controller connections in any state
+    const pe = takePadEvent();
+    if (pe) {
+      audio.sfx(pe.type === 'connected' ? 'checkpoint' : 'menu');
+      this.showHint(pe.type === 'connected' ? L.padConnected(pe.id) : L.padDisconnected, 4);
+    }
+
     this.fadeA = Math.max(0, this.fadeA - dt * 1.6);
 
     switch (this.state) {
@@ -346,6 +416,7 @@ export class Game {
         else if (pick === 'continue') this.continueGame();
         else if (pick === 'demo') this.startDemo();
         else if (pick === 'howto') { this.howtoReturn = 'title'; this.state = 'howto'; }
+        else if (pick === 'settings') { this.buildSettingsMenu(); this.state = 'settings'; }
         else if (pick === 'lang') this.state = 'lang';
         break;
       }
@@ -363,6 +434,37 @@ export class Game {
           this.buildTitleMenu();
           this.state = 'title';
         }
+        break;
+      }
+      case 'settings': {
+        if (input.pressed('pause')) { this.state = 'title'; break; }
+        const pick = this.settingsMenu.update();
+        if (pick === 'touch') { settings.touchAlways = !settings.touchAlways; saveSettings(); this.buildSettingsMenu(); this.settingsMenu.idx = 0; }
+        else if (pick === 'inputs') { settings.showInputs = !settings.showInputs; saveSettings(); this.buildSettingsMenu(); this.settingsMenu.idx = 1; }
+        else if (pick === 'padmap') { this.padListen = null; this.buildPadMapMenu(); this.state = 'padmap'; }
+        else if (pick === 'back') this.state = 'title';
+        break;
+      }
+      case 'padmap': {
+        if (this.padListen) {
+          // waiting for the next controller button
+          const idx = newPadPress();
+          if (idx >= 0) {
+            settings.padMap[this.padListen] = [idx];
+            saveSettings();
+            audio.sfx('select');
+            this.padListen = null;
+            this.buildPadMapMenu();
+          } else if (input.pressed('pause')) {
+            this.padListen = null;
+          }
+          break;
+        }
+        if (input.pressed('pause')) { this.buildSettingsMenu(); this.state = 'settings'; break; }
+        const pick = this.padMapMenu.update();
+        if (pick === 'back') { this.buildSettingsMenu(); this.state = 'settings'; }
+        else if (pick === 'reset') { resetPadMap(); this.buildPadMapMenu(); audio.sfx('select'); }
+        else if (pick) { this.padListen = pick; snapshotPadButtons(); }
         break;
       }
       case 'intro': {
@@ -436,6 +538,7 @@ export class Game {
   }
 
   updatePlay(dt) {
+    if (!this.player || !this.level) return;   // never tick a half-loaded level
     // demo autopilot drives the virtual input before anything reads it
     if (this.demo && this.autopilot) {
       input.setVirtual(this.autopilot.update(dt));
@@ -484,6 +587,7 @@ export class Game {
     this.player.update(dt, this);
     for (const e of this.enemies) e.update(dt, this);
     updateBolts(this, dt);
+    updateArrows(this, dt);
     effects.update(dt);
     this.camera.follow({ x: this.player.feetX, y: this.player.feetY - 26 }, this.level, dt);
 
@@ -502,7 +606,8 @@ export class Game {
         if (this.shownHints.has(h.tx)) continue;
         if (Math.abs(ptx - h.tx) <= 1) {
           this.shownHints.add(h.tx);
-          this.showHint(hintTxt(this.levelIndex, hints.indexOf(h), h.text), 4.5);
+          const raw = (L.code === 'es' && h.textES) ? h.textES : h.text;
+          this.showHint(hintTxt(this.levelIndex, hints.indexOf(h), raw), 4.5);
         }
       }
     }
@@ -519,6 +624,8 @@ export class Game {
           this.save.best ? L.bestLine(fmtTime(this.save.best.timeLeft), this.save.best.deaths) : undefined);
         break;
       case 'howto': drawHowTo(ctx); break;
+      case 'settings': drawSettings(ctx, this); break;
+      case 'padmap': drawPadMap(ctx, this); break;
       case 'lang': drawLangScreen(ctx, this.titleT, this.langMenu); break;
       case 'intro': case 'ending': this.cutscene.draw(ctx); break;
       case 'levelcard': drawLevelCard(ctx, this, this.cardT); break;
@@ -584,6 +691,7 @@ export class Game {
     for (const e of this.enemies) e.draw(ctx);
     this.player.draw(ctx);
     drawBolts(this, ctx);
+    drawArrows(this, ctx);
     level.drawFront(ctx, cam, W, H);
     effects.draw(ctx);
     cam.restore(ctx);

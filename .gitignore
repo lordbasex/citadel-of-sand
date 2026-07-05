@@ -1,0 +1,17 @@
+# macOS junk
+.DS_Store
+**/.DS_Store
+
+# dev-server telemetry (see serve.py POST /log) — local only, may leak paths
+error.log
+
+# editor / tooling
+.vscode/
+.idea/
+*.swp
+
+# never commit secrets (API keys, MCP tokens, etc.)
+.env
+.env.*
+*.key
+secrets.json

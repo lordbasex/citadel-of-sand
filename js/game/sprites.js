@@ -258,8 +258,20 @@ export function drawFigure(ctx, fx, fy, pose, opts = {}) {
   }
 
   // far limbs (left side = away from viewer when facing right)
-  limb(ctx, shX, shY, pose.lArm[0], pose.lArm[1], UARM, FARM, 5, skinDark);
+  const [flHandX, flHandY] = limb(ctx, shX, shY, pose.lArm[0], pose.lArm[1], UARM, FARM, 5, skinDark);
   limb(ctx, hipX, hipY, pose.lLeg[0], pose.lLeg[1], THIGH, SHIN, 7, clothDark);
+
+  // dual-wielders carry a second blade in the far hand
+  const dualAngle = opts.sword !== undefined ? opts.sword : pose.sword;
+  if (opts.dual && dualAngle !== null && dualAngle !== undefined) {
+    const a2 = dualAngle + 0.5;
+    ctx.strokeStyle = shade(pal.blade, 0.7);
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(flHandX, flHandY);
+    ctx.lineTo(flHandX + Math.cos(a2) * SWORD_LEN * 0.9, flHandY - Math.sin(a2) * SWORD_LEN * 0.9);
+    ctx.stroke();
+  }
 
   // torso
   ctx.strokeStyle = pal.cloth;
@@ -331,6 +343,126 @@ export function drawFigure(ctx, fx, fy, pose, opts = {}) {
   ctx.restore();
 }
 
+// --- Quadruped (beast) renderer ---------------------------------------------
+// Dogs, lions and crocodiles share one skeleton: a horizontal body with
+// four 2-segment legs, a neck/head with a hinged jaw, and a tail. Poses are
+// procedural from a phase (trot) plus attack/death overrides — no keyframe
+// tables needed for beasts.
+//
+// kind: 'dog' | 'lion' | 'croc'
+// state: 'idle' | 'trot' | 'lunge' | 'die'
+export function drawBeast(ctx, fx, fy, kind, state, phase, pal, facing, deadT = 0) {
+  if (SpriteSheets.drawBeast(ctx, fx, fy, kind, state, phase, facing)) return;
+  ctx.save();
+  ctx.translate(fx, fy);
+  ctx.scale(facing, 1);
+
+  const croc = kind === 'croc';
+  const lion = kind === 'lion';
+  const bodyLen = croc ? 46 : lion ? 40 : 30;
+  const bodyH = croc ? 10 : lion ? 15 : 11;
+  const legLen = croc ? 7 : lion ? 15 : 12;
+  const bodyY = -(legLen + bodyH / 2);        // body center above the feet
+  const trot = state === 'trot' ? Math.sin(phase * 10) : 0;
+  const lunge = state === 'lunge';
+  const dying = state === 'die';
+  const sink = dying ? Math.min(legLen, deadT * 30) : 0;
+
+  ctx.lineCap = 'round';
+
+  // tail
+  ctx.strokeStyle = pal.fur;
+  ctx.lineWidth = croc ? 6 : 4;
+  ctx.beginPath();
+  ctx.moveTo(-bodyLen / 2 + 2, bodyY + sink);
+  ctx.quadraticCurveTo(-bodyLen / 2 - 10, bodyY - 6 + sink + trot,
+    -bodyLen / 2 - (croc ? 20 : 12), bodyY + (croc ? 2 : -10) + sink);
+  ctx.stroke();
+
+  // far legs
+  const legPair = (x0, swing, color) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = croc ? 4 : 5;
+    const kx = x0 + Math.sin(swing) * legLen * 0.6;
+    ctx.beginPath();
+    ctx.moveTo(x0, bodyY + bodyH / 2 - 2 + sink);
+    ctx.lineTo(kx, -Math.max(0, legLen * 0.4 - sink));
+    ctx.lineTo(kx + 2, -Math.max(0, -sink) - 0);
+    ctx.stroke();
+  };
+  const dark = pal.belly;
+  legPair(bodyLen / 2 - 6, trot * 0.7 + (lunge ? -0.9 : 0), dark);
+  legPair(-bodyLen / 2 + 6, -trot * 0.7 + (lunge ? 0.9 : 0), dark);
+
+  // body
+  ctx.fillStyle = pal.fur;
+  ctx.beginPath();
+  ctx.ellipse(0, bodyY + sink + (lunge ? -3 : 0), bodyLen / 2, bodyH / 2, lunge ? -0.18 : 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = pal.belly;
+  ctx.beginPath();
+  ctx.ellipse(0, bodyY + bodyH * 0.28 + sink, bodyLen / 2 - 4, bodyH / 3, 0, 0, Math.PI);
+  ctx.fill();
+
+  // near legs
+  legPair(bodyLen / 2 - 5, -trot * 0.7 + (lunge ? -1.1 : 0), pal.fur);
+  legPair(-bodyLen / 2 + 5, trot * 0.7 + (lunge ? 1.0 : 0), pal.fur);
+
+  // mane for lions
+  if (lion) {
+    ctx.fillStyle = pal.mane;
+    ctx.beginPath();
+    ctx.arc(bodyLen / 2 - 2, bodyY - 4 + sink, 11, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // head + jaw
+  const hx = bodyLen / 2 + (croc ? 4 : 5);
+  const hy = bodyY - (croc ? 0 : 7) + sink + (lunge ? -2 : 0);
+  const headR = croc ? 5 : lion ? 7 : 5.5;
+  const jawOpen = lunge ? 0.55 : (state === 'trot' ? 0.12 : 0.05);
+  ctx.fillStyle = pal.fur;
+  ctx.beginPath(); ctx.arc(hx, hy, headR, 0, Math.PI * 2); ctx.fill();
+  // snout (upper) and jaw (lower)
+  const snout = croc ? 18 : 9;
+  ctx.strokeStyle = pal.fur;
+  ctx.lineWidth = croc ? 5 : 5;
+  ctx.beginPath();
+  ctx.moveTo(hx, hy - 1);
+  ctx.lineTo(hx + snout, hy - 1 - Math.sin(jawOpen) * 4);
+  ctx.stroke();
+  ctx.strokeStyle = pal.belly;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(hx, hy + 2);
+  ctx.lineTo(hx + snout * 0.9, hy + 2 + Math.sin(jawOpen) * 7);
+  ctx.stroke();
+  // teeth when lunging
+  if (lunge) {
+    ctx.fillStyle = '#e8e4d8';
+    for (let i = 0; i < (croc ? 4 : 2); i++) {
+      ctx.beginPath();
+      ctx.moveTo(hx + 4 + i * 4, hy);
+      ctx.lineTo(hx + 6 + i * 4, hy + 4);
+      ctx.lineTo(hx + 8 + i * 4, hy);
+      ctx.fill();
+    }
+  }
+  // eye
+  ctx.fillStyle = pal.eye;
+  ctx.beginPath(); ctx.arc(hx + 1, hy - 2, 1.6, 0, Math.PI * 2); ctx.fill();
+  // ears
+  if (!croc) {
+    ctx.strokeStyle = pal.fur;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(hx - 3, hy - headR + 1);
+    ctx.lineTo(hx - 5, hy - headR - 4);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export function drawShadow(ctx, x, y, w, alpha = 0.3) {
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -360,12 +492,36 @@ export const SpriteSheets = {
     if (!sh || !sh.ready || !opts.animator) return false;
     const an = sh.anims[opts.animator.name];
     if (!an) return false;
-    const idx = Math.floor(opts.animator.t * (an.fps || 12)) % an.frames;
+    let idx = Math.floor(opts.animator.t * (an.fps || 12));
+    idx = an.once ? Math.min(idx, an.frames - 1) : idx % an.frames;
+    const k = sh.scale || 1;                 // world px per frame px
+    const w = sh.frameW * k, h = sh.frameH * k;
     ctx.save();
-    ctx.translate(fx, fy);
+    ctx.translate(fx, fy + (sh.offsetY || 0));
     ctx.scale(opts.facing || 1, 1);
+    if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;
     ctx.drawImage(sh.img, idx * sh.frameW, an.row * sh.frameH, sh.frameW, sh.frameH,
-      -sh.frameW / 2, -sh.frameH, sh.frameW, sh.frameH);
+      -w / 2, -h, w, h);
+    ctx.restore();
+    return true;
+  },
+  // quadrupeds: sheet ids 'beast-dog' / 'beast-lion' / 'beast-croc', with
+  // anims keyed by beast state ('idle' | 'trot' | 'lunge' | 'die');
+  // `phase` is the running gait phase used as the animation clock
+  drawBeast(ctx, fx, fy, kind, state, phase, facing) {
+    const sh = this.sheets['beast-' + kind];
+    if (!sh || !sh.ready) return false;
+    const an = sh.anims[state];
+    if (!an) return false;
+    let idx = Math.floor(phase * (an.fps || 10));
+    idx = an.once ? Math.min(idx, an.frames - 1) : idx % an.frames;
+    const k = sh.scale || 1;
+    const w = sh.frameW * k, h = sh.frameH * k;
+    ctx.save();
+    ctx.translate(fx, fy + (sh.offsetY || 0));
+    ctx.scale(facing, 1);
+    ctx.drawImage(sh.img, idx * sh.frameW, an.row * sh.frameH, sh.frameW, sh.frameH,
+      -w / 2, -h, w, h);
     ctx.restore();
     return true;
   },

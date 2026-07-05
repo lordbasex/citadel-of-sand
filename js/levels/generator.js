@@ -116,8 +116,9 @@ export function generateLevel(n) {
   const d = Math.max(0, Math.min(1, (n - 9) / 90));       // difficulty 0..1
   const theme = themeFor(n);
   const isWater = !!theme.water;
-  const H = isWater ? 20 : 16;
-  const W = 48 + Math.round(d * 34) + Math.floor(rand() * 8);
+  const miniboss = n % 10 === 0 && n >= 10 && n <= 90;    // pit-fight before the exit
+  const H = isWater ? 20 + Math.round(d * 2) : 16 + Math.round(d * 5);
+  const W = 60 + Math.round(d * 56) + Math.floor(rand() * 10);
   const m = grid(W, H);
   // borders
   fill(m, 0, 0, W - 1, 0); fill(m, 0, H - 1, W - 1, H - 1);
@@ -130,20 +131,24 @@ export function generateLevel(n) {
   const hints = [];
   let gateSeq = 0;               // A,B timed · D,F latched · G,J levers
   let chunkCount = 0;
-  let enemyBudget = 1 + Math.round(d * 4);
+  let enemyBudget = 2 + Math.round(d * 6);
+  let enemiesPlaced = 0;
   let usedBoots = false;
 
   const ground = (x0, x1, row = gy) => { fill(m, x0, row, x1, H - 2); };
   const stand = (row = gy) => row - 1;
   const station = (x, row, tag) => demo.push(tag ? [x, stand(row), tag] : [x, stand(row)]);
+  const placeEnemy = (x, ch) => { put(m, x, stand(), ch || tierFor()); enemiesPlaced++; enemyBudget--; };
 
+  // men and beasts, blended by depth: dogs prowl early, lions replace them,
+  // and the deepest halls field wraiths, shadows and the odd blademaster
   const tierFor = () => {
     const r = rand();
-    if (n < 16) return '1';
-    if (n < 32) return r < 0.6 ? '2' : '1';
-    if (n < 55) return r < 0.5 ? '2' : (r < 0.85 ? '3' : '4');
-    if (n < 80) return r < 0.45 ? '3' : (r < 0.8 ? '2' : '4');
-    return r < 0.4 ? '3' : (r < 0.7 ? '4' : (r < 0.9 ? '2' : '5'));
+    if (n < 13) return r < 0.7 ? '1' : '7';
+    if (n < 26) return r < 0.4 ? '2' : (r < 0.65 ? '1' : '7');
+    if (n < 45) return r < 0.35 ? '2' : (r < 0.6 ? '3' : (r < 0.8 ? '7' : '8'));
+    if (n < 70) return r < 0.3 ? '3' : (r < 0.55 ? '4' : (r < 0.78 ? '8' : '2'));
+    return r < 0.28 ? '3' : (r < 0.5 ? '4' : (r < 0.72 ? '8' : (r < 0.9 ? '5' : '0')));
   };
 
   // ---------- chunks ----------
@@ -151,14 +156,55 @@ export function generateLevel(n) {
     const len = 5 + Math.floor(rand() * 3);
     ground(cx, cx + len - 1);
     if (withEnemy && enemyBudget > 0) {
-      put(m, cx + Math.floor(len / 2), stand(), tierFor());
-      enemyBudget--;
+      placeEnemy(cx + Math.floor(len / 2));
     } else if (rand() < 0.4) {
       put(m, cx + Math.floor(len / 2), stand(), rand() < 0.75 ? 'o' : 'T');
     }
     if (rand() < 0.5) put(m, cx + 1, stand() - 1, 't');
     station(cx + len - 1, gy);
     cx += len;
+  };
+
+  // a wide guarded hall: two or three foes on open, fair ground
+  const arena = () => {
+    const len = 11 + Math.floor(rand() * 4);
+    ground(cx, cx + len - 1);
+    const k = 2 + (d > 0.4 && rand() < 0.5 ? 1 : 0);
+    for (let i = 0; i < k; i++) placeEnemy(cx + 3 + i * 3);
+    if (rand() < 0.6) put(m, cx + 1, stand(), 'o');
+    put(m, cx + 1, stand() - 1, 't');
+    put(m, cx + len - 2, stand() - 1, 't');
+    station(cx + len - 1, gy);
+    cx += len;
+  };
+
+  // a real ascent: several grab-climbs stacked into one tower
+  const towerClimb = () => {
+    const stories = 2 + Math.floor(rand() * 2) + (d > 0.5 ? 1 : 0);
+    ground(cx, cx + 1);
+    let x = cx + 2;
+    for (let i = 0; i < stories; i++) {
+      const rise = 2 + Math.floor(rand() * 2);            // 2-3, grab-climbable
+      if (gy - rise < 4) break;
+      gy -= rise;
+      ground(x, x + 2);
+      station(x + 1, gy);
+      x += 3;
+    }
+    put(m, x - 2, stand() - 1, 't');
+    station(x - 1, gy);
+    cx = x;
+  };
+
+  // an optional raised prize for explorers — the demo walks on by
+  const treasureShelf = () => {
+    ground(cx, cx + 6);
+    fill(m, cx + 2, stand() - 2, cx + 4, stand() - 2);
+    const r = rand();
+    const prize = n >= 13 && r < 0.4 ? 's' : r < 0.6 ? 'q' : (n >= 14 && r < 0.75 ? 'n' : (n >= 17 && r < 0.85 ? 'i' : 'O'));
+    put(m, cx + 3, stand() - 3, prize);
+    station(cx + 6, gy);
+    cx += 7;
   };
 
   const gapJump = () => {
@@ -285,17 +331,23 @@ export function generateLevel(n) {
     cx += 7;
   };
 
-  const waterPool = () => {
+  const waterPool = (withCroc) => {
     const len = 5 + Math.floor(rand() * 3);
     ground(cx, cx + 1);
     // pool: dug 3 deep, filled with water
     fill(m, cx + 2, gy + 2, cx + 1 + len, H - 2);
     for (let y = gy - 1; y <= gy + 1; y++) put(m, cx + 2, y, '~'.repeat(len));
     fill(m, cx + 2, gy + 2, cx + 1 + len, gy + 2);             // pool floor
+    if (withCroc && enemyBudget > 0) {
+      // the croc spawns above the surface and slides in to prowl
+      put(m, cx + 2 + Math.floor(len / 2), gy - 2, '9');
+      enemiesPlaced++; enemyBudget--;
+    }
     ground(cx + 2 + len, cx + 4 + len);
     station(cx + 4 + len, gy);
     cx += len + 5;
   };
+  const crocPool = () => waterPool(n >= 25);
 
   const valveMission = () => {
     // flooded pit; the valve (with its key found earlier) drains it,
@@ -342,52 +394,96 @@ export function generateLevel(n) {
   cx += 6;
 
   // fixed campaign beats
-  if (n === 20) { vault('z', true); hints.push({ tx: cx - 4, text: 'Leap Boots — some walls only they can climb.' }); }
-  if (n === 35) { vault('m', true); hints.push({ tx: cx - 4, text: 'The Magic Flute — press F to charm a foe.' }); }
+  if (n === 12) {
+    vault('r', true);
+    hints.push({ tx: cx - 4, text: 'A hunting bow! Q switches weapons, J shoots.', textES: '¡Un arco de caza! Q cambia de arma, J dispara.' });
+  }
+  if (n === 16) {
+    vault('h', true);
+    hints.push({ tx: cx - 4, text: 'A bronze shield — hold K to turn away frontal blows.', textES: 'Un escudo de bronce — mantén K para desviar golpes de frente.' });
+  }
+  if (n === 20) { vault('z', true); hints.push({ tx: cx - 4, text: 'Leap Boots — some walls only they can climb.', textES: 'Botas de Salto — hay muros que solo ellas trepan.' }); }
+  if (n === 35) { vault('m', true); hints.push({ tx: cx - 4, text: 'The Magic Flute — press F to charm a foe.', textES: 'La Flauta Mágica — pulsa F para encantar a un enemigo.' }); }
+  if (n >= 18 && n % 5 === 3) vault('s', false);            // arrow caches: 18, 23, 28…
   if (KEY_IN_SAME.includes(n)) { vault('y', true); }
-  if (KEY_CARRIERS.includes(n)) { vault('y', true); hints.push({ tx: cx - 4, text: 'A spare key… someone ahead will need it.' }); }
+  if (KEY_CARRIERS.includes(n)) { vault('y', true); hints.push({ tx: cx - 4, text: 'A spare key… someone ahead will need it.', textES: 'Una llave de sobra… alguien más adelante la necesitará.' }); }
 
   const pool = [];
   const add = (fn, w) => { for (let i = 0; i < w; i++) pool.push(fn); };
-  add(flatRun, 3);
+  add(flatRun, 2);
+  add(arena, 2 + (d > 0.4 ? 1 : 0));
   add(gapJump, 3);
   add(climbUp, 2);
+  add(towerClimb, d > 0.15 ? 2 : 1);
   add(dropDown, 2);
-  add(crawlTunnel, 2);
+  add(crawlTunnel, 1);
   if (n >= 10) add(spikePath, 2);
   if (n >= 11) add(looseBridge, 2);
   if (n >= 12) add(chomperRun, 2);
   if (n >= 13) add(plateGate, 2);
+  if (n >= 13) add(treasureShelf, 1);
   if (n >= 16) add(leverGate, 1);
   if (n >= 30) add(bombAlcove, 1);
-  if (isWater) { add(waterPool, 3); }
+  if (isWater) { add(waterPool, 2); add(crocPool, 2); }
 
   let placedValve = false;
   let sinceRest = 0;
-  // leave room for the exit pad (and never overrun the border)
-  while (cx < W - 18) {
+  const restEvery = d > 0.55 ? 4 : 3;             // fewer breathers deeper down
+  const reserve = miniboss ? 36 : 18;             // room for the pit + exit pad
+  const minEnemies = n < 11 ? 2 : 2 + Math.round(d * 3);
+  while (cx < W - reserve) {
     if (isWater && !placedValve && cx > W * 0.45) {
       valveMission();
       placedValve = true;
       continue;
     }
-    if (sinceRest >= 3) { restArea(); sinceRest = 0; continue; }
+    if (sinceRest >= restEvery) { restArea(); sinceRest = 0; continue; }
+    // keep the halls peopled: if the level is running ahead of its enemy
+    // quota, the next room is a guarded one
+    const progress = cx / (W - reserve);
+    if (enemiesPlaced < Math.ceil(progress * minEnemies)) {
+      arena();
+      sinceRest++;
+      chunkCount++;
+      continue;
+    }
     const chunk = pool[Math.floor(rand() * pool.length)];
     const before = cx;
-    if (chunk === flatRun) flatRun(rand() < 0.55);
+    if (chunk === flatRun) flatRun(rand() < 0.6);
     else if (chunk === climbUp) climbUp(n >= 21);
     else chunk();
     if (cx === before) break;                     // safety
     sinceRest++;
     chunkCount++;
     // return to base ground gently if we've climbed high
-    if (gy < gyBase - 5 && cx < W - 22 && rand() < 0.6) dropDown();
+    if (gy < gyBase - 7 && cx < W - reserve - 6 && rand() < 0.6) dropDown();
+  }
+
+  // every tenth level ends in a pit-fight: a checkpoint, a strength draught,
+  // and a dual-blade duelist (with a hound at his heel, deeper down)
+  if (miniboss) {
+    fill(m, cx, 2, cx + 16, gy - 1, '.');
+    ground(cx, cx + 16);
+    put(m, cx + 1, stand(), '*');
+    put(m, cx + 3, stand(), 'n');
+    put(m, cx + 5, stand(), 'o');
+    placeEnemy(cx + 10, '0');
+    if (n >= 50) placeEnemy(cx + 13, '7');
+    put(m, cx + 2, stand() - 1, 't');
+    put(m, cx + 15, stand() - 1, 't');
+    station(cx + 3, gy, 'act');                   // drink the draught first
+    station(cx + 16, gy);
+    cx += 17;
+    hints.push({ tx: cx - 14, text: 'A pit-fighter bars the way. Drink deep and stand your ground.', textES: 'Un duelista corta el paso. Bebe a fondo y planta cara.' });
   }
 
   // exit pad at the current height, with guaranteed headroom above it
   fill(m, cx, 2, W - 2, gy - 1, '.');
   ground(cx, W - 2);
-  if (d > 0.25 && enemyBudget >= 0 && W - 2 - cx > 8) put(m, cx + 1, stand(), tierFor());
+  // the exit is never unguarded once the citadel is roused
+  if (enemiesPlaced < 2 && W - 8 - cx > 4) placeEnemy(cx + 1);
+  if (enemiesPlaced < 2 && W - 8 - cx > 8) placeEnemy(cx + 5);
+  else if (d > 0.25 && enemyBudget > 0 && W - 2 - cx > 8) placeEnemy(cx + 1);
   const doorX = W - 3;
   if (KEY_IN_SAME.includes(n) || KEY_IN_PREV.includes(n)) {
     put(m, doorX - 3, stand(), 'K');
@@ -403,10 +499,10 @@ export function generateLevel(n) {
   const nameIdx = Math.floor(rand() * theme.names.length);
   const storyIdx = Math.floor(rand() * theme.stories.length);
   const firstTimeHints = [];
-  if (n === 25) firstTimeHints.push({ tx: 10, text: 'Water! Space strokes upward — watch your breath.' });
-  if (n === 30) firstTimeHints.push({ tx: 10, text: 'Black spheres are rigged. Keep your distance or the roof comes down.' });
-  if (n === 14) firstTimeHints.push({ tx: 10, text: 'A locked door ahead — bronze keys open them with E.' });
-  if (KEY_IN_PREV.includes(n)) firstTimeHints.push({ tx: 8, text: 'The exit is locked… the key lies behind you. The R door returns.' });
+  if (n === 25) firstTimeHints.push({ tx: 10, text: 'Water! Space strokes upward — watch your breath.', textES: '¡Agua! Espacio brazea hacia arriba — vigila el aliento.' });
+  if (n === 30) firstTimeHints.push({ tx: 10, text: 'Black spheres are rigged. Keep your distance or the roof comes down.', textES: 'Las esferas negras están cebadas. Guarda distancia o el techo se viene abajo.' });
+  if (n === 14) firstTimeHints.push({ tx: 10, text: 'A locked door ahead — bronze keys open them with E.', textES: 'Una puerta cerrada más adelante — las llaves de bronce abren con E.' });
+  if (KEY_IN_PREV.includes(n)) firstTimeHints.push({ tx: 8, text: 'The exit is locked… the key lies behind you. The R door returns.', textES: 'La salida está cerrada… la llave quedó atrás. La puerta R regresa.' });
 
   return {
     name: `${theme.names[nameIdx]}`,
@@ -424,6 +520,8 @@ export function generateLevel(n) {
     gen: true,
     demo,
     hints: [...firstTimeHints, ...hints],
+    // longer halls pour more sand back on completion
+    timeBonus: Math.min(240, 60 + Math.round(W * 1.1)),
     map: rows(m),
   };
 }

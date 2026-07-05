@@ -4,6 +4,8 @@ import { VIEW_W, VIEW_H, GAME_TIME } from '../config.js';
 import { input } from '../engine/input.js';
 import { audio } from '../engine/audio.js';
 import { L, levelTxt, sceneTxt } from '../lang.js';
+import { padLabel } from '../engine/gamepad.js';
+import { settings } from '../settings.js';
 
 const W = VIEW_W, H = VIEW_H;
 const SERIF = 'Georgia, "Times New Roman", serif';
@@ -96,15 +98,16 @@ export function drawHUD(ctx, game) {
   text(ctx, fmtTime(t), W / 2 + 8, 21, 24, col, 'center', 'bold');
   ctx.restore();
 
-  // demo mode chip + virtual keyboard
+  // demo mode chip + input visualizer (demo always shows it; players can
+  // enable it in Settings to stream/record their gameplay)
   if (game.demo) {
     ctx.globalAlpha = 0.65 + 0.3 * Math.sin(Date.now() / 350);
     text(ctx, L.demoChip, 70, 21, 17, '#3ec6b8', 'center', 'bold');
     ctx.globalAlpha = 0.8;
     text(ctx, L.demoStop, 70, 40, 11, '#8b7a94');
     ctx.globalAlpha = 1;
-    drawDemoKeys(ctx);
   }
+  if (game.demo || settings.showInputs) drawDemoKeys(ctx);
 
   // level banner
   if (game.bannerT > 0) {
@@ -113,6 +116,11 @@ export function drawHUD(ctx, game) {
     text(ctx, `${game.levelIndex + 1}. ${levelTxt(game.levelIndex, game.level.def).name}`, W / 2, 56, 19, '#c9963c');
     ctx.globalAlpha = 1;
   }
+
+  // potion buff clocks under the hearts — a shrinking ring with the seconds left
+  let bx = 22;
+  if (p.strengthT > 0) { drawBuffClock(ctx, bx, H - 58, p.strengthT, 10, '#ff7a3a', L.buffStrength); bx += 78; }
+  if (p.invisT > 0) drawBuffClock(ctx, bx, H - 58, p.invisT, 10, '#cfd5ff', L.buffInvis);
 
   // item hotbar (bottom-center) + oxygen while diving
   drawHotbar(ctx, game);
@@ -141,11 +149,27 @@ export function drawHUD(ctx, game) {
   }
 }
 
-// --- demo virtual keyboard ---------------------------------------------------
-// Shows which keys the autopilot is "pressing", like a real player's hands.
+function drawBuffClock(ctx, x, y, t, max, color, label) {
+  const frac = Math.max(0, Math.min(1, t / max));
+  const blink = t < 2.5 && Math.floor(t * 4) % 2 === 0;
+  ctx.save();
+  ctx.globalAlpha = blink ? 0.35 : 0.92;
+  ctx.fillStyle = 'rgba(8,4,14,0.6)';
+  ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(x, y, 11, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac); ctx.stroke();
+  text(ctx, Math.ceil(t), x, y + 1, 12, color, 'center', 'bold');
+  text(ctx, label, x + 18, y + 1, 10, color, 'left', 'bold');
+  ctx.restore();
+}
+
+// --- input visualizer ---------------------------------------------------------
+// Shows which keys are being "pressed" — by the demo autopilot, or by the
+// player (keyboard, gamepad or touch) when enabled in Settings.
 // Held actions light while held; taps (strike/parry/jump) glow ~0.25s.
 function keyLit(action) {
-  if (input.virtualHeld[action]) return true;
+  if (input.down(action)) return true;
   const t = input.pressedAt[action];
   return t !== undefined && performance.now() - t < 250;
 }
@@ -211,24 +235,57 @@ function drawItemIcon(ctx, id, x, y, s = 1) {
     ctx.strokeStyle = '#41a8ff'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(0, -2, 5, 0, Math.PI * 2); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0, 3); ctx.lineTo(0, 8); ctx.moveTo(-3, 8); ctx.lineTo(3, 8); ctx.stroke();
+  } else if (id === 'bow') {
+    ctx.strokeStyle = '#c9963c'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(0, 0, 9, -Math.PI * 0.38, Math.PI * 0.38); ctx.stroke();
+    ctx.strokeStyle = '#d8c8a0'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(3.4, -8.3); ctx.lineTo(3.4, 8.3); ctx.stroke();
+    ctx.strokeStyle = '#efe6d4'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(6, 0); ctx.stroke();
+  } else if (id === 'arrows') {
+    ctx.strokeStyle = '#d8c8a0'; ctx.lineWidth = 2;
+    for (const off of [-4, 2]) {
+      ctx.beginPath(); ctx.moveTo(off - 5, 8); ctx.lineTo(off + 5, -6); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(off + 5, -6); ctx.lineTo(off + 1, -5); ctx.moveTo(off + 5, -6); ctx.lineTo(off + 5, -2); ctx.stroke();
+    }
+  } else if (id === 'shield') {
+    ctx.fillStyle = '#8d8272'; ctx.strokeStyle = '#c9963c'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -9); ctx.lineTo(8, -5); ctx.lineTo(8, 2);
+    ctx.quadraticCurveTo(8, 8, 0, 10);
+    ctx.quadraticCurveTo(-8, 8, -8, 2); ctx.lineTo(-8, -5); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#c9963c';
+    ctx.beginPath(); ctx.arc(0, 0, 2.2, 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
 }
 
 function drawHotbar(ctx, game) {
   const items = game.carry.items || {};
-  const owned = ['sword', 'flute', 'boots', 'key', 'valveKey'].filter(id =>
+  const p = game.player;
+  const owned = ['sword', 'bow', 'shield', 'flute', 'boots', 'key', 'valveKey'].filter(id =>
     id === 'key' ? (items.key || 0) > 0 : items[id]);
   if (!owned.length) return;
   const s = 34, gap = 6;
   const total = owned.length * (s + gap) - gap;
   let x = W / 2 - total / 2;
+  game.hotbarRects = [];
   for (const id of owned) {
-    ctx.fillStyle = 'rgba(8,4,14,0.55)';
+    game.hotbarRects.push({ id, x, y: H - 44, w: s, h: s });
+    // the equipped weapon glows; Q swaps between sword and bow
+    const active = items.bow && p &&
+      ((id === 'sword' && p.activeWeapon === 'sword') || (id === 'bow' && p.activeWeapon === 'bow'));
+    ctx.fillStyle = active ? 'rgba(62,42,14,0.8)' : 'rgba(8,4,14,0.55)';
     ctx.beginPath(); ctx.roundRect(x, H - 44, s, s, 6); ctx.fill();
-    ctx.strokeStyle = 'rgba(201,150,60,0.4)';
-    ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.strokeStyle = active ? '#ffd050' : 'rgba(201,150,60,0.4)';
+    ctx.lineWidth = active ? 2 : 1.5; ctx.stroke();
     drawItemIcon(ctx, id, x + s / 2, H - 44 + s / 2, 0.95);
+    if (id === 'bow') {
+      const n = items.arrows || 0;
+      text(ctx, '×' + n, x + s - 5, H - 44 + s - 6, 10.5, n > 0 ? '#d8c8a0' : '#ff6a5e', 'right', 'bold');
+    }
+    if (active) text(ctx, 'Q', x + 6, H - 44 + 10, 9, '#ffd050', 'left', 'bold');
     if (id === 'key' && items.key > 1) {
       text(ctx, '×' + items.key, x + s - 6, H - 44 + s - 7, 11, '#ffd050', 'right', 'bold');
     }
@@ -252,29 +309,42 @@ export function drawInventory(ctx, game) {
   ctx.fillRect(0, 0, W, H);
   text(ctx, L.invTitle, W / 2, H * 0.16, 34, '#c9963c', 'center', 'bold');
   const defs = [
-    ['sword', items.sword], ['flute', items.flute], ['boots', items.boots],
+    ['sword', items.sword], ['bow', items.bow], ['shield', items.shield],
+    ['flute', items.flute], ['boots', items.boots],
     ['key', (items.key || 0) > 0], ['valveKey', items.valveKey],
   ];
-  let y = H * 0.3;
+  let y = H * 0.23;
   for (const [id, owned] of defs) {
     ctx.globalAlpha = owned ? 1 : 0.28;
     ctx.fillStyle = 'rgba(20,14,30,0.8)';
-    ctx.beginPath(); ctx.roundRect(W / 2 - 260, y - 22, 520, 46, 8); ctx.fill();
-    drawItemIcon(ctx, id, W / 2 - 232, y, 1.1);
-    const name = L.itemNames[id] + (id === 'key' && items.key > 1 ? ` ×${items.key}` : '');
-    text(ctx, owned ? name : '— ? —', W / 2 - 205, y - 7, 16, '#ffd9a0', 'left', 'bold');
-    text(ctx, owned ? L.itemDescs[id] : L.itemUnknown, W / 2 - 205, y + 11, 12.5, '#cfc4b0', 'left');
+    ctx.beginPath(); ctx.roundRect(W / 2 - 260, y - 20, 520, 42, 8); ctx.fill();
+    drawItemIcon(ctx, id, W / 2 - 232, y, 1.0);
+    let name = L.itemNames[id];
+    if (id === 'key' && items.key > 1) name += ` ×${items.key}`;
+    if (id === 'bow' && owned) name += ` ×${items.arrows || 0}`;
+    text(ctx, owned ? name : '— ? —', W / 2 - 205, y - 6, 15, '#ffd9a0', 'left', 'bold');
+    text(ctx, owned ? L.itemDescs[id] : L.itemUnknown, W / 2 - 205, y + 11, 12, '#cfc4b0', 'left');
     ctx.globalAlpha = 1;
-    y += 58;
+    y += 51;
   }
   text(ctx, L.invClose, W / 2, H * 0.92, 14, '#6b5d7a');
 }
 
 // --- menus -------------------------------------------------------------------
 export class Menu {
-  constructor(items) { this.items = items; this.idx = 0; }
+  constructor(items) {
+    this.items = items;
+    this.idx = 0;
+    this.rects = [];         // touch hit zones, refreshed on every draw
+    this.pendingPick = null; // set by tap(), consumed by update()
+  }
 
   update() {
+    if (this.pendingPick) {
+      const p = this.pendingPick;
+      this.pendingPick = null;
+      return p;
+    }
     if (input.pressed('down')) { this.idx = (this.idx + 1) % this.items.length; audio.sfx('menu'); }
     if (input.pressed('up')) { this.idx = (this.idx + this.items.length - 1) % this.items.length; audio.sfx('menu'); }
     if (input.pressed('confirm') || input.pressed('jump') || input.pressed('attack')) {
@@ -284,13 +354,31 @@ export class Menu {
     return null;
   }
 
+  // direct touch: returns true when the tap landed on an item
+  tap(x, y) {
+    for (let i = 0; i < this.rects.length; i++) {
+      const r = this.rects[i];
+      if (r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+        this.idx = i;
+        this.pendingPick = this.items[i].id;
+        audio.sfx('select');
+        return true;
+      }
+    }
+    return false;
+  }
+
   draw(ctx, cx, y, spacing = 34) {
+    this.rects = [];
     this.items.forEach((it, i) => {
       const sel = i === this.idx;
       if (sel) {
         text(ctx, '❯', cx - ctx.measureText(it.label).width / 2 - 26, y + i * spacing, 18, '#c9963c');
       }
       text(ctx, it.label, cx, y + i * spacing, 20, sel ? '#ffd9a0' : it.dim ? '#6b5d7a' : '#cfc4b0');
+      const w = ctx.measureText(it.label).width;
+      // generous finger-sized hit zones
+      this.rects.push({ x: cx - w / 2 - 40, y: y + i * spacing - spacing / 2, w: w + 80, h: spacing });
     });
   }
 }
@@ -342,6 +430,12 @@ export function drawTitle(ctx, t, menu, subtitle) {
   ctx.globalAlpha = 0.55 + 0.35 * Math.sin(t * 2.5);
   text(ctx, L.titleHint, W / 2, H * 0.93, 13, '#8b7a94');
   ctx.globalAlpha = 1;
+
+  // connected controller status
+  const pad = padLabel();
+  if (pad) {
+    text(ctx, '🎮 ' + pad, 16, H - 18, 14, '#3ec6b8', 'left');
+  }
 }
 
 // --- language selection (first boot / title menu) -------------------------------
@@ -440,6 +534,32 @@ export function drawHowTo(ctx) {
   });
   text(ctx, L.howtoFoot, W / 2, H * 0.85, 14, '#8b7a94');
   text(ctx, L.howtoBack, W / 2, H * 0.92, 14, '#6b5d7a');
+}
+
+// --- settings screens -----------------------------------------------------------
+export function drawSettings(ctx, game) {
+  ctx.fillStyle = '#0b0812';
+  ctx.fillRect(0, 0, W, H);
+  text(ctx, L.settingsTitle, W / 2, H * 0.18, 40, '#c9963c', 'center', 'bold');
+  game.settingsMenu.draw(ctx, W / 2, H * 0.38, 44);
+  text(ctx, L.settingsFoot, W / 2, H * 0.88, 14, '#6b5d7a');
+}
+
+export function drawPadMap(ctx, game) {
+  ctx.fillStyle = '#0b0812';
+  ctx.fillRect(0, 0, W, H);
+  text(ctx, L.pmTitle, W / 2, H * 0.13, 34, '#c9963c', 'center', 'bold');
+  const pad = padLabel();
+  text(ctx, pad ? '🎮 ' + pad : L.pmNoPad, W / 2, H * 0.21, 15, pad ? '#3ec6b8' : '#ff6a5e');
+  if (game.padListen) {
+    ctx.globalAlpha = 0.6 + 0.4 * Math.sin(Date.now() / 250);
+    text(ctx, L.pmListen(L.padActions[game.padListen]), W / 2, H * 0.5, 24, '#ffd9a0', 'center', 'bold');
+    ctx.globalAlpha = 1;
+    text(ctx, L.pmCancel, W / 2, H * 0.6, 15, '#8b7a94');
+  } else {
+    game.padMapMenu.draw(ctx, W / 2, H * 0.32, 32);
+    text(ctx, L.pmHint, W / 2, H * 0.92, 14, '#6b5d7a');
+  }
 }
 
 // --- cutscene player -------------------------------------------------------------

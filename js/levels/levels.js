@@ -61,6 +61,7 @@ function undercroft() {
     name: 'The Undercroft',
     demo: [[9,12],[13,12],[18,10],[24,12],[28,12,'act'],[32,12],[36,14,'act'],[35,14],[34,12],[39,12],[41,12,'plate:d'],[47,12],[50,12,'plate:+'],[52,12,'act']],
     story: 'Beneath the citadel, the dead were meant to rest. Kassim slips in where only rats and smugglers remember the way.',
+    needItem: 'sword',   // no leaving the undercroft unarmed
     music: 'lvl1', dark: 0.35,
     hints: [
       { tx: 4, text: 'Run with → (or D). Hold Shift to step carefully.' },

@@ -10,7 +10,7 @@
 
 import { TILE, BODY_W, BODY_H, PHYS, COMBAT, PAL, TIERS } from '../config.js';
 import { audio } from '../engine/audio.js';
-import { Animator, drawFigure, drawShadow } from './sprites.js';
+import { Animator, drawFigure, drawBeast, drawShadow } from './sprites.js';
 import { moveBody, supportTiles } from './level.js';
 import { effects } from './effects.js';
 
@@ -44,6 +44,17 @@ export class Enemy {
     this.charmT = 0;        // dazed by the magic flute
     this.reassembleT = 0;   // wraith resurrection
     this.hasReassembled = false;
+    // beasts: shorter bodies, lunge attack cooldowns
+    if (this.stats.beast) {
+      this.body.h = tier === 'croc' ? 22 : tier === 'lion' ? 40 : 30;
+      this.body.w = tier === 'croc' ? 52 : tier === 'lion' ? 42 : 32;
+      this.body.y = (ty + 1) * T - this.body.h;
+      this.body.x = tx * T + (T - this.body.w) / 2;
+      this.homeX = this.body.x;
+    }
+    this.lungeCd = 0;
+    this.lungeT = 0;        // > 0 while mid-lunge
+    this.beastPhase = Math.random() * 10;
     // boss state
     this.teleportT = 0;
     this.hitsSinceTeleport = 0;
@@ -55,6 +66,7 @@ export class Enemy {
   get feetY() { return this.body.y + this.body.h; }
   get striking() { return this.anim.name === 'strike' && !this.anim.done; }
   get isBoss() { return this.tier === 'boss'; }
+  get isBeast() { return !!this.stats.beast; }
 
   update(dt, game) {
     const b = this.body;
@@ -79,6 +91,9 @@ export class Enemy {
 
     if (this.teleportT > 0) { this.updateTeleport(dt, game); this.anim.update(dt); return; }
 
+    // beasts have their own hunt/lunge brain
+    if (this.isBeast) { this.updateBeast(dt, game); return; }
+
     const player = game.player;
     const pb = player.body;
     const dx = (pb.x + pb.w / 2) - this.feetX;
@@ -86,6 +101,13 @@ export class Enemy {
     const dist = Math.abs(dx);
 
     // --- perception ---
+    if (player.invisT > 0) {
+      // an invisible Kassim slips past every eye
+      this.alerted = false;
+      this.updatePatrol(dt, game);
+      this.postMove(dt, game);
+      return;
+    }
     if (!this.alerted) {
       const sees = pb.alive && dy < T * 2.2 && dist < T * 8 &&
         game.level.clearLine(Math.floor(this.feetX / T), Math.floor((pb.x + pb.w / 2) / T), Math.floor((this.body.y + 20) / T));
@@ -146,6 +168,8 @@ export class Enemy {
         this.anim.set('strike', { restart: true });
         this.strikeHitDone = false;
         audio.sfx('swing');
+        // dual-wielders chain a second cut half the time
+        if (this.stats.dual && Math.random() < 0.5) this.chainStrike = true;
       } else if (r < strikeP + this.stats.parry) {
         this.anim.set('parry', { restart: true });
         this.parryT = COMBAT.parryWindow * 1.2;
@@ -154,6 +178,17 @@ export class Enemy {
 
     if (this.striking) this.resolveStrike(game);
 
+    // the blademaster's second blade follows through immediately
+    if (this.chainStrike && this.anim.name === 'strike' && this.anim.done && this.staggerT <= 0) {
+      this.chainStrike = false;
+      this.anim.set('strike', { restart: true });
+      this.anim.speed = 1.25;
+      this.strikeHitDone = false;
+      audio.sfx('swing');
+    } else if (this.anim.name !== 'strike') {
+      this.anim.speed = 1;
+    }
+
     // animation
     if (!this.striking && !(this.anim.name === 'parry' && !this.anim.done) &&
         !(this.anim.name === 'hurt' && !this.anim.done)) {
@@ -161,6 +196,82 @@ export class Enemy {
     }
 
     this.postMove(dt, game);
+  }
+
+  // --- beast AI: stalk, then leap with open jaws --------------------------
+  updateBeast(dt, game) {
+    const b = this.body;
+    const s = this.stats;
+    const p = game.player, pb = p.body;
+    this.beastPhase += dt;
+    this.lungeCd = Math.max(0, this.lungeCd - dt);
+    const dx = (pb.x + pb.w / 2) - this.feetX;
+    const dy = Math.abs((pb.y + pb.h) - this.feetY);
+    const dist = Math.abs(dx);
+
+    // crocodiles stay in their pool; they only care about swimmers/waders
+    if (s.water) {
+      b.inWater = game.level.waterAt(Math.floor(this.feetX / T), Math.floor((b.y + b.h * 0.5) / T));
+    }
+
+    const playerInvisible = p.invisT > 0;
+    const sees = pb.alive && !playerInvisible && dy < T * 2.5 && dist < T * (s.water ? 5 : 7);
+    if (sees) this.alerted = true;
+    else if (dist > T * 10) this.alerted = false;
+
+    if (this.lungeT > 0) {
+      // mid-leap: the bite lands on contact
+      this.lungeT -= dt;
+      if (pb.alive && pb.iframes <= 0 &&
+          pb.x < b.x + b.w && pb.x + pb.w > b.x &&
+          pb.y < b.y + b.h && pb.y + pb.h > b.y) {
+        game.hurtBody(pb, s.dmg || 1, 'beast', dx >= 0 ? 1 : -1);
+        this.lungeT = 0;
+      }
+    } else if (this.alerted && !pb.alive === false && pb.alive) {
+      this.facing = dx >= 0 ? 1 : -1;
+      if (dist < T * 2.2 && this.lungeCd <= 0 && dy < T * 1.6) {
+        // pounce!
+        this.lungeT = 0.55;
+        this.lungeCd = s.lungeCd;
+        b.vx = this.facing * s.lungeVx;
+        if (!s.water || !b.inWater) b.vy = -s.lungeVy;
+        audio.sfx('swing');
+      } else if (dist > T * 1.1) {
+        if (this.stepIsSafeBeast(game.level, this.facing)) {
+          b.vx = this.facing * s.speed;
+        } else {
+          b.vx = 0;
+        }
+      } else {
+        b.vx *= 0.8;
+      }
+    } else {
+      // idle prowl around home
+      const wander = Math.sin(this.beastPhase * 0.6) > 0 ? 1 : -1;
+      if (Math.abs(b.x - this.homeX) < T * 1.6 && this.stepIsSafeBeast(game.level, wander)) {
+        b.vx = wander * s.speed * 0.25;
+        this.facing = wander;
+      } else {
+        b.vx = 0;
+      }
+    }
+
+    this.postMove(dt, game);
+  }
+
+  // beasts avoid pits and spikes, but crocs happily stay in water
+  stepIsSafeBeast(level, dir) {
+    const b = this.body;
+    const tx = Math.floor((dir > 0 ? b.x + b.w + 6 : b.x - 6) / T);
+    const fty = Math.floor((b.y + b.h + 3) / T);
+    if (this.stats.water) {
+      return level.solid(tx, fty) || level.waterAt(tx, fty - 1);
+    }
+    if (!level.solid(tx, fty)) return false;
+    if (level.spikeAt(tx, fty - 1)) return false;
+    if (level.waterAt(tx, fty - 1)) return false;
+    return true;
   }
 
   updatePatrol(dt, game) {
@@ -407,6 +518,14 @@ export class Enemy {
 
   draw(ctx) {
     const b = this.body;
+    if (this.isBeast) {
+      if (!this.alive && this.deadT > 2.2) return;
+      if (b.iframes > 0 && this.alive && Math.floor(b.iframes * 16) % 2 === 0) return;
+      if (b.onGround) drawShadow(ctx, this.feetX, this.feetY, b.w / 2 - 4, 0.25);
+      const state = !this.alive ? 'die' : this.lungeT > 0 ? 'lunge' : Math.abs(b.vx) > 20 ? 'trot' : 'idle';
+      drawBeast(ctx, this.feetX, this.feetY, this.tier, state, this.beastPhase, this.pal, this.facing, this.deadT);
+      return;
+    }
     if (!this.alive && this.tier === 'wraith' && this.reassembleT > 0) {
       // sand pile
       ctx.fillStyle = '#cbb489';
@@ -424,8 +543,9 @@ export class Enemy {
     const fade = !this.alive ? Math.max(0.25, 1 - this.deadT * 0.25) : undefined;
     drawFigure(ctx, this.feetX, this.feetY, pose, {
       pal: this.pal, facing: this.facing,
-      helmet: this.tier === 'recruit' || this.tier === 'guard' || this.tier === 'elite',
-      hood: this.isBoss, cape: this.isBoss,
+      helmet: this.tier === 'recruit' || this.tier === 'guard' || this.tier === 'elite' || this.tier === 'blade',
+      hood: this.isBoss, cape: this.isBoss || this.tier === 'blade',
+      dual: !!this.stats.dual,
       alpha: this.pal.ghost ? Math.min(0.82, fade ?? 0.82) : fade,
       animator: this.anim, sheet: this.isBoss ? 'boss' : 'guard',
     });

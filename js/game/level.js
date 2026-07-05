@@ -26,7 +26,10 @@ import { effects } from './effects.js';
 const T = TILE;
 export const EMPTY = 0, SOLID = 1, LOOSE = 2;
 
-const TIER_CHARS = { '1': 'recruit', '2': 'guard', '3': 'elite', '4': 'wraith', '5': 'shadow', '6': 'boss' };
+const TIER_CHARS = {
+  '1': 'recruit', '2': 'guard', '3': 'elite', '4': 'wraith', '5': 'shadow', '6': 'boss',
+  '7': 'dog', '8': 'lion', '9': 'croc', '0': 'blade',
+};
 
 // deterministic per-tile variation for brickwork
 function hash(x, y) {
@@ -98,6 +101,11 @@ export class Level {
           case 'z': this.potions.push({ tx: x, ty: y, kind: 'boots', taken: false }); break;
           case 'y': this.potions.push({ tx: x, ty: y, kind: 'key', taken: false }); break;
           case 'v': this.potions.push({ tx: x, ty: y, kind: 'valveKey', taken: false }); break;
+          case 'r': this.potions.push({ tx: x, ty: y, kind: 'bow', taken: false }); break;
+          case 's': this.potions.push({ tx: x, ty: y, kind: 'arrows', taken: false }); break;
+          case 'h': this.potions.push({ tx: x, ty: y, kind: 'shield', taken: false }); break;
+          case 'n': this.potions.push({ tx: x, ty: y, kind: 'strength', taken: false }); break;
+          case 'i': this.potions.push({ tx: x, ty: y, kind: 'invis', taken: false }); break;
           case '~': this.water.add(i); break;
           case '!': this.bombs.push({ tx: x, ty: y, state: 'idle', t: 0 }); break;
           case 'Y': this.valve = { tx: x, ty: y, used: false }; break;
@@ -794,13 +802,13 @@ export class Level {
       ctx.restore();
       return;
     }
-    if (p.kind === 'flute' || p.kind === 'boots' || p.kind === 'key' || p.kind === 'valveKey') {
+    if (['flute', 'boots', 'key', 'valveKey', 'bow', 'arrows', 'shield'].includes(p.kind)) {
       this.drawItemPickup(ctx, p, x, y);
       return;
     }
     const big = p.kind === 'big';
     const r = big ? 8 : 5.5;
-    const colors = { small: '#d24545', big: '#ffd050', poison: '#4fc44f', time: '#41a8ff' };
+    const colors = { small: '#d24545', big: '#ffd050', poison: '#4fc44f', time: '#41a8ff', strength: '#ff7a3a', invis: '#cfd5ff' };
     const c = colors[p.kind];
     const bob = Math.sin(this.time * 3 + p.tx) * 1.5;
     ctx.fillStyle = c;
@@ -845,6 +853,23 @@ export class Level {
       ctx.strokeStyle = '#41a8ff'; ctx.lineWidth = 3.5;
       ctx.beginPath(); ctx.arc(0, -2, 6, 0, Math.PI * 2); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(0, 4); ctx.lineTo(0, 10); ctx.moveTo(-4, 10); ctx.lineTo(4, 10); ctx.stroke();
+    } else if (p.kind === 'bow') {
+      ctx.strokeStyle = '#c9963c'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(-2, 0, 10, -Math.PI / 2.6, Math.PI / 2.6); ctx.stroke();
+      ctx.strokeStyle = '#e8e4d8'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(2, -9); ctx.lineTo(2, 9); ctx.stroke();
+    } else if (p.kind === 'arrows') {
+      ctx.strokeStyle = '#a88a5a'; ctx.lineWidth = 2.5;
+      for (const off of [-4, 0, 4]) {
+        ctx.beginPath(); ctx.moveTo(off - 5, 8); ctx.lineTo(off + 5, -8); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(off + 5, -8); ctx.lineTo(off + 1, -7); ctx.moveTo(off + 5, -8); ctx.lineTo(off + 5, -3); ctx.stroke();
+      }
+    } else if (p.kind === 'shield') {
+      ctx.strokeStyle = '#8d8272'; ctx.lineWidth = 3;
+      ctx.fillStyle = 'rgba(141,130,114,0.3)';
+      ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#c9963c';
+      ctx.beginPath(); ctx.arc(0, 0, 3, 0, Math.PI * 2); ctx.fill();
     }
     ctx.restore();
   }

@@ -79,9 +79,14 @@ export const PAL = {
   wraith:  { skin: '#cbb489', cloth: '#b9a077', sash: '#8f7a52', turban: '#cbb489', blade: '#e8d9ae', ghost: true },
   shadow:  { skin: '#2a2233', cloth: '#3a2d4d', sash: '#6a3fa0', turban: '#2a2233', blade: '#8a7fd0', ghost: true },
   boss:    { skin: '#b78a5c', cloth: '#1e1626', sash: '#7a3fa0', turban: '#0f0b16', blade: '#b48ce8' },
+  dog:     { fur: '#6b5340', belly: '#4a3a2c', eye: '#ffd050' },
+  lion:    { fur: '#c08a3e', belly: '#9a6c2e', eye: '#ffe9a0', mane: '#7a4a1e' },
+  croc:    { fur: '#4a7a4a', belly: '#38603a', eye: '#ffd050' },
+  blade:   { skin: '#b57f4e', cloth: '#202a20', sash: '#c9963c', turban: '#101610', blade: '#ffd9a0' },
 };
 
 // Enemy tier definitions: hp, aggression, parry skill, decision cadence.
+// beast: true → quadruped renderer + lunge AI (no swords, no parries).
 export const TIERS = {
   recruit: { hp: 2, strike: 0.34, parry: 0.10, decide: 0.95, speed: 82,  score: 1 },
   guard:   { hp: 3, strike: 0.46, parry: 0.26, decide: 0.72, speed: 96,  score: 2 },
@@ -89,6 +94,15 @@ export const TIERS = {
   wraith:  { hp: 2, strike: 0.50, parry: 0.18, decide: 0.62, speed: 104, score: 2 },
   shadow:  { hp: 4, strike: 0.62, parry: 0.52, decide: 0.50, speed: 118, score: 5 },
   boss:    { hp: 6, strike: 0.60, parry: 0.55, decide: 0.52, speed: 112, score: 10 },
+  dog:     { hp: 2, strike: 0, parry: 0, decide: 0.55, speed: 175, score: 1, beast: true,  lungeCd: 1.5, lungeVx: 330, lungeVy: 260 },
+  lion:    { hp: 4, strike: 0, parry: 0, decide: 0.8,  speed: 140, score: 3, beast: true,  lungeCd: 2.2, lungeVx: 390, lungeVy: 330, dmg: 2 },
+  croc:    { hp: 3, strike: 0, parry: 0, decide: 0.7,  speed: 90,  score: 2, beast: true,  lungeCd: 1.8, lungeVx: 260, lungeVy: 140, water: true },
+  blade:   { hp: 6, strike: 0.68, parry: 0.5, decide: 0.42, speed: 122, score: 6, dual: true },
 };
+
+// Weapons & new potions
+export const BOW = { arrowSpeed: 560, dmg: 1, maxArrows: 15 };
+export const SHIELD = { guardSpeed: 60 };          // walk speed while guarding
+export const BUFFS = { strength: 10, invis: 10 };  // seconds
 
 export const STORAGE_KEY = 'citadel-of-sand-v1';

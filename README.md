@@ -68,12 +68,19 @@ Follow-up requests, all delivered:
 - **100 levels**: 9 handcrafted landmarks (levels 1–8 and the finale) plus 91
   procedurally assembled levels across seven themed regions — every one of
   them **completed end-to-end by the built-in AI** as proof of playability.
+- **Pit-fights every 10th level (10–90)**: a checkpoint, a strength draught,
+  and a dual-blade **Blademaster** barring the exit — the campaign's
+  recurring minibosses.
+- **Guarded arenas and tower climbs**: every level keeps an enemy quota
+  paced across its length (no more empty halls), with multi-story ascents,
+  optional treasure shelves for explorers, and croc-infested pools in the
+  drowned galleries.
 - **Fair by construction**: enemies never spawn beside spikes, blades or pit
   edges; every gap has a full-speed runway; timed plates are never farther
   from their gate than an honest sprint.
 - **The hourglass economy**: a global countdown that never stops — death
   costs you nothing but the sand that keeps falling — and every completed
-  level pours 90 seconds back in.
+  level pours sand back in (longer halls pour more, up to four minutes).
 - Full state persistence for **backtracking**: R doors walk you back to
   earlier levels (gates stay open, corpses stay down, taken potions stay
   taken).
@@ -84,6 +91,11 @@ Follow-up requests, all delivered:
   grabs, climb-ups, hang-drops, swimming with an oxygen gauge.
 - Sword duels about spacing and timing: strike (with a forward lunge), parry
   in the true window, riposte for a guaranteed hit; enemies do all of it back.
+- **Two weapons, swapped like a Minecraft hotbar**: Q (or tap the hotbar
+  tile) switches between the sword and the **hunting bow** — arrows are
+  scarce, drop over distance, and stick quivering in walls.
+- **Shield guard**: hold K with the bronze shield to turn away frontal
+  blows — flanks and traps still get through.
 - **Traps kill enemies too** — winning a duel by shoving a guard into a pit
   is a legitimate, encouraged, extremely classic tactic.
 
@@ -91,10 +103,15 @@ Follow-up requests, all delivered:
 | Item | Found | Effect |
 | --- | --- | --- |
 | ⚔ Sword | Level 1, under the cracked floor | Draws itself near enemies; J strikes, K parries |
+| 🏹 Hunting Bow | Level 12 | **Q** switches weapons, J shoots; max 15 arrows |
+| ➶ Arrows | Caches every few levels (18, 23, 28…) | +5 arrows for the bow |
+| 🛡 Bronze Shield | Level 16 | Hold **K** to block frontal blows |
 | 🎵 Magic Flute | Level 35 | **F** charms the nearest enemy for 10 s (25 s recharge) |
 | 👢 Leap Boots | Level 20 | Permanently higher and longer jumps; some walls demand them |
 | 🗝 Bronze Keys | Hidden in vaults | Open locked doors (E); consumed on use — three of them hide in the level *before* their door |
 | 🔧 Valve Key | Water levels | Turns valves (E) to drain entire flooded halls |
+| 💪 Strength Draught | Pit-fights & treasure shelves | **2× damage for 10 s** — an on-screen clock counts it down |
+| 👻 Shadow Draught | Treasure shelves (17+) | **Invisible for 10 s** — enemies lose you; attacking breaks the veil |
 
 ### Traps & missions
 Spikes (pop-up, lethal to fall on, safe under careful steps) · chomper blades
@@ -114,6 +131,10 @@ poison.
 | **Elite** | 4 | Fast decision clock, parries nearly half of everything |
 | **Sand Wraith** | 2×2 | Collapses into a sand pile and **reassembles once** — fell it twice |
 | **Shadow** | 4 | Your mirror: the fastest, most parry-happy duelist in the game |
+| **War Hound** | 2 | Fast, low, lunges at your legs — no parries, just teeth. Blockable with the shield |
+| **Lion** | 4 | A leaping two-heart bite; keep your distance or your shield up |
+| **Crocodile** | 3 | Prowls flooded pools and strikes from below the surface |
+| **Blademaster** | 6 | Two swords, chained double strikes — the pit-fighter guarding every 10th exit |
 | **Malikh** (level 8) | 6 | Teleports when cornered, hurls crouchable sand bolts, summons a wraith — and flees upward when beaten |
 | **Malikh, full power** (level 100) | 8 | Everything above, plus he **detonates the rigged arena ceiling** at half strength |
 
@@ -154,9 +175,11 @@ A taste of the regions:
 Progression beats: the **Sword** (1) · first timed gates (2) · the wraith (3)
 · the tower climb (4) · timed-gate gauntlets (5) · your **Shadow** (6) · the
 battlements (7) · first duel with Malikh (8) · generated regions with rising
-difficulty (9–99) · **Leap Boots** (20) · water & valve missions (25+) ·
-time bombs (30+) · the **Magic Flute** (35) · key-and-lock backtracking
-(27, 55, 83) · the grand finale (100).
+difficulty (9–99) · **pit-fight minibosses** every 10th level (10–90) · the
+**Hunting Bow** (12) · the **Bronze Shield** (16) · **Leap Boots** (20) ·
+water & valve missions with **crocodiles** (25+) · time bombs (30+) · the
+**Magic Flute** (35) · key-and-lock backtracking (27, 55, 83) · lions and
+blademasters in the deep halls · the grand finale (100).
 
 ---
 
@@ -187,12 +210,56 @@ Open <http://localhost:8000>, pick a language, and press Enter.
 | Climb down over an edge / let go of a ledge | ↓ + Space / ↓ |
 | Ledge grab | automatic — reach a ledge mid-jump or while falling |
 | Crouch / crawl / dive | hold ↓ or S |
-| Sword strike | J or X — the sword draws itself near enemies |
-| Parry | K or C, just before an enemy strike lands, then riposte |
+| Sword strike / shoot arrow | J or X — the sword draws itself near enemies |
+| Parry / shield guard | K or C, just before an enemy strike lands, then riposte — **hold** with the shield to block |
+| Switch weapon (sword ⇄ bow) | Q, or tap the hotbar tile |
 | Act — potions, doors, levers, valves, the Hourglass | E (doors also ↑) |
 | Magic Flute | F |
 | Satchel (inventory) | I |
 | Pause / Mute | P or Esc / M |
+
+### Gamepad (Windows · macOS · Linux)
+
+Plug in or pair any controller the OS recognizes — **Nintendo Switch Pro**,
+Xbox, PlayStation, or generic — and it just works via the browser Gamepad
+API (standard mapping, so buttons are by *position*):
+
+| Control | Action |
+| --- | --- |
+| Left stick / D-pad | move · up = climb/enter · down = crouch/dive |
+| Bottom face button | jump / confirm in menus |
+| West face button | sword strike |
+| East face button | parry |
+| North face button | act (potions, doors, levers, valves) |
+| LB / LT | careful step |
+| RB / RT | magic flute |
+| Start / Select | pause / satchel |
+
+Rumble pulses on hits and deaths where the browser supports it.
+
+Notes (per the [MDN Gamepad API guide](https://developer.mozilla.org/en-US/docs/Web/API/Gamepad_API/Using_the_Gamepad_API)):
+browsers hide controllers until you **press a button on the pad while the
+page is focused** (a privacy measure) — the game then toasts
+"🎮 Controller connected" and shows the pad name on the title screen.
+Non-standard-mapped pads get a best-effort fallback (start/select on the
+last buttons). Some browsers require a **secure context** for gamepads:
+`localhost` always qualifies; when playing over the LAN (`http://192.168…`)
+prefer Chrome, or serve over HTTPS if your browser withholds the pad.
+
+### Touch (tablets & phones)
+
+On iPads, Android tablets and phones the touch controls are **detected and
+enabled automatically** (via the `pointer: coarse` media query, which works
+even for iPads in desktop mode). On touch-screen laptops they appear on the
+first touch.
+
+**Menus are directly tappable** — tap a menu item to choose it, tap the
+level cards and cutscenes to advance them. During gameplay the overlay
+shows a **floating virtual joystick** on the left half (it anchors wherever
+your thumb lands — drag to move, up to climb, down to crouch or dive) and
+on-screen buttons on the right: jump, strike, parry, act, flute, plus
+careful-step by the stick and satchel/pause in the corner. Multi-touch
+(run + jump + strike simultaneously) is fully supported.
 
 ### Demo mode (self-playing AI)
 
@@ -209,6 +276,22 @@ Demo mode doubles as the game's end-to-end validation harness: the autopilot
 follows per-level waypoint routes (emitted by the level generator itself)
 with reactive hazard and combat handling. **Every one of the 100 levels has
 been completed unattended by this AI**, including the finale.
+
+### Settings (in the title menu)
+
+Persisted in localStorage:
+
+- **Virtual joystick** — force the touch overlay on any device (it also
+  works with the mouse; menus are mouse-clickable everywhere).
+- **Show pressed keys** — an on-screen input visualizer during play, ideal
+  for streams and gameplay videos: viewers see every key/button you press.
+- **Remap controller…** — choose an action, press the desired button on
+  your gamepad, done. "Restore defaults" brings back the standard layout.
+
+macOS note: if the browser doesn't see your controller even though the OS
+does, grant the browser **Bluetooth permission** (System Settings →
+Privacy & Security → Bluetooth) and restart it. A live diagnostics page
+ships with the game at `/gamepad-test.html`.
 
 ### Debug tools
 
@@ -237,8 +320,12 @@ juego/
     │                       items, palettes, enemy tiers, timer economy
     ├── lang.js             i18n: full EN/ES dictionaries + level/cutscene text
     ├── engine/
-    │   ├── input.js        keyboard state, edge detection, jump buffering,
-    │   │                   virtual input layer for the demo autopilot
+    │   ├── input.js        unified input: keyboard, gamepad, touch and the
+    │   │                   demo autopilot all feed one edge-detected layer
+    │   ├── gamepad.js      Gamepad API polling (Switch Pro / Xbox / PS /
+    │   │                   generic on Windows, macOS, Linux) + rumble
+    │   ├── touch.js        floating virtual joystick + on-screen buttons
+    │   │                   for tablets and phones
     │   ├── audio.js        WebAudio: synthesized SFX + the generative music
     │   │                   engine (11 seeded, non-repeating mood tracks)
     │   └── camera.js       smoothed follow camera, level clamping, shake

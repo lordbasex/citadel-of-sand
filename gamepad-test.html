@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Diagnóstico de mando — Citadel of Sand</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/x-icon" href="favicon.ico" sizes="16x16 32x32">
+<style>
+  body { background: #0b0812; color: #cfc4b0; font-family: Georgia, serif; margin: 0; padding: 24px; }
+  h1 { color: #c9963c; font-size: 22px; }
+  .big { font-size: 18px; padding: 14px; border: 1px dashed #6b5d7a; border-radius: 8px; margin: 14px 0; }
+  .ok { color: #3ec6b8; }
+  .bad { color: #ff6a5e; }
+  .pad { background: #171021; border: 1px solid #33334f; border-radius: 10px; padding: 14px 18px; margin: 12px 0; }
+  .btn { display: inline-block; width: 34px; height: 34px; line-height: 34px; text-align: center;
+         margin: 3px; border-radius: 6px; background: #241f38; border: 1px solid #44445a; font-size: 12px; }
+  .btn.on { background: #3ec6b8; color: #06231d; font-weight: bold; }
+  .axis { display: inline-block; width: 180px; margin: 4px 12px 4px 0; }
+  .bar { height: 10px; background: #241f38; border-radius: 5px; position: relative; }
+  .dot { position: absolute; top: -3px; width: 16px; height: 16px; border-radius: 8px; background: #c9963c; }
+  #log { font-size: 13px; color: #8b7a94; white-space: pre-wrap; margin-top: 16px; }
+  small { color: #6b5d7a; }
+  a { color: #3ec6b8; }
+</style>
+</head>
+<body>
+<h1>🎮 Diagnóstico de mando</h1>
+<div class="big" id="status">Esperando… <b>PULSA CUALQUIER BOTÓN DEL MANDO AHORA</b> (con esta pestaña enfocada — hacé clic en esta página primero).</div>
+<div id="pads"></div>
+<div id="env"></div>
+<div id="log"></div>
+<p><small>Si después de pulsar botones no aparece nada: 1) cerrá <b>Steam</b> por completo (captura los mandos Pro y los esconde de Chrome) · 2) con Switch Pro en macOS usá <b>Bluetooth</b>, no el cable USB · 3) probá en Chrome (Firefox es más restrictivo) · 4) reconectá el mando y volvé a pulsar un botón. Cuando aquí funcione, funciona en <a href="/">el juego</a>.</small></p>
+<script>
+const log = (m) => { document.getElementById('log').textContent += m + '\n'; };
+const env = document.getElementById('env');
+env.innerHTML = '<small>API: ' + (navigator.getGamepads ? '<span class=ok>disponible</span>' : '<span class=bad>NO disponible</span>') +
+  ' · contexto seguro: ' + (window.isSecureContext ? '<span class=ok>sí</span>' : '<span class=bad>NO (usa localhost o https)</span>') +
+  ' · ' + navigator.userAgent.split(') ').pop() + '</small>';
+
+window.addEventListener('gamepadconnected', (e) => {
+  log('✅ gamepadconnected → "' + e.gamepad.id + '" (índice ' + e.gamepad.index + ', mapping: "' + e.gamepad.mapping + '")');
+});
+window.addEventListener('gamepaddisconnected', (e) => {
+  log('❌ gamepaddisconnected → índice ' + e.gamepad.index);
+});
+
+function frame() {
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+  const status = document.getElementById('status');
+  if (pads.length) {
+    status.innerHTML = '<span class="ok">✅ ' + pads.length + ' mando(s) detectado(s)</span> — movete y pulsá botones para verlos en vivo:';
+  }
+  document.getElementById('pads').innerHTML = pads.map(p => {
+    const btns = p.buttons.map((b, i) =>
+      '<span class="btn' + (b.pressed ? ' on' : '') + '">' + i + '</span>').join('');
+    const axes = p.axes.map((v, i) =>
+      '<div class="axis">eje ' + i + ': ' + v.toFixed(2) +
+      '<div class="bar"><div class="dot" style="left:' + ((v + 1) / 2 * 164) + 'px"></div></div></div>').join('');
+    return '<div class="pad"><b>' + p.id + '</b><br><small>índice ' + p.index +
+      ' · mapping: "' + p.mapping + '"' + (p.mapping === 'standard' ? ' <span class=ok>(estándar ✓)</span>' : ' <span class=bad>(no estándar — el juego usa un mapeo de respaldo)</span>') +
+      ' · ' + p.buttons.length + ' botones · ' + p.axes.length + ' ejes</small><br>' +
+      btns + '<br>' + axes + '</div>';
+  }).join('');
+  requestAnimationFrame(frame);
+}
+frame();
+</script>
+</body>
+</html>

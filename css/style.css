@@ -27,6 +27,13 @@ body {
   background: #0b0812;
   box-shadow: 0 0 60px rgba(20, 10, 40, 0.9);
   outline: none;
+  touch-action: none;           /* the game handles all touches itself */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+@media (pointer: coarse) {
+  #hint { display: none; }      /* keyboard hints are noise on tablets */
 }
 #hint {
   color: #6b5d7a;

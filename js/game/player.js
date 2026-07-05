@@ -2,10 +2,11 @@
 // potions, doors. Modernized handling (coyote time, jump buffering, auto
 // ledge-grab) wrapped around classic cinematic-platformer verbs.
 
-import { TILE, BODY_W, BODY_H, CROUCH_H, PHYS, COMBAT, MAX_HP_CAP, START_HP, PAL, WATER, FLUTE, BOOTS } from '../config.js';
+import { TILE, BODY_W, BODY_H, CROUCH_H, PHYS, COMBAT, MAX_HP_CAP, START_HP, PAL, WATER, FLUTE, BOOTS, BOW, SHIELD, BUFFS } from '../config.js';
 import { input } from '../engine/input.js';
 import { audio } from '../engine/audio.js';
 import { Animator, drawFigure, drawShadow } from './sprites.js';
+import { rumble } from '../engine/gamepad.js';
 import { L } from '../lang.js';
 import { moveBody, supportTiles } from './level.js';
 import { effects } from './effects.js';
@@ -47,7 +48,14 @@ export class Player {
     this.drownT = 0;
     this.strokeCd = 0;
     this.fluteCd = 0;
+    this.activeWeapon = 'sword';   // 'sword' | 'bow' — Q cycles
+    this.bowCd = 0;
+    this.guarding = false;         // holding the shield up
+    this.strengthT = 0;            // strength potion timer (2x damage)
+    this.invisT = 0;               // invisibility potion timer
   }
+
+  get dmgMul() { return this.strengthT > 0 ? 2 : 1; }
 
   hasItem(id) { return !!(this.items && this.items[id]); }
 
@@ -68,6 +76,16 @@ export class Player {
     this.grabCooldown = Math.max(0, this.grabCooldown - dt);
     this.strokeCd = Math.max(0, this.strokeCd - dt);
     this.fluteCd = Math.max(0, this.fluteCd - dt);
+    this.bowCd = Math.max(0, this.bowCd - dt);
+    this.strengthT = Math.max(0, this.strengthT - dt);
+    this.invisT = Math.max(0, this.invisT - dt);
+
+    // weapon switching (once the bow is found)
+    if (this.hasItem('bow') && input.pressed('weapon')) {
+      input.consume('weapon');
+      this.activeWeapon = this.activeWeapon === 'sword' ? 'bow' : 'sword';
+      audio.sfx('draw');
+    }
 
     // water: buoyant physics + breath
     const wasWet = b.inWater;
@@ -187,6 +205,7 @@ export class Player {
     // -- horizontal
     let speed = PHYS.runSpeed;
     if (this.crouched) speed = PHYS.crouchSpeed;
+    else if (this.guarding) speed = SHIELD.guardSpeed;
     else if (careful) speed = PHYS.walkSpeed;
     else if (this.armed && b.onGround) speed = PHYS.fightSpeed;
 
@@ -208,11 +227,38 @@ export class Player {
       if (!level.solid(ftx, fty)) b.vx = 0;
     }
 
+    // -- bow: fire arrows from anywhere on the ground (Q switches back)
+    if (this.activeWeapon === 'bow' && this.hasItem('bow') && b.onGround && !locked &&
+        input.pressed('attack') && this.bowCd <= 0) {
+      input.consume('attack');
+      if ((this.items.arrows || 0) > 0) {
+        this.items.arrows--;
+        this.bowCd = 0.55;
+        this.invisT = 0;                      // attacking breaks invisibility
+        this.anim.set('parry', { restart: true });   // raised-arm pose as the draw
+        audio.sfx('swing');
+        game.arrows.push({
+          x: this.feetX + this.facing * 14,
+          y: b.y + 22,
+          vx: this.facing * BOW.arrowSpeed,
+          t: 0, stuck: 0,
+        });
+      } else {
+        audio.sfx('tick');
+        game.showHint(L.noArrows, 2);
+      }
+    }
+
+    // -- shield guard: hold parry with the shield to block frontal blows
+    this.guarding = this.hasItem('shield') && input.down('parry') && b.onGround &&
+      !this.striking && this.activeWeapon === 'sword';
+
     // -- combat actions
-    if (this.armed && b.onGround && !locked) {
+    if (this.armed && b.onGround && !locked && this.activeWeapon === 'sword') {
       if (input.pressed('attack')) {
         this.anim.set('strike', { restart: true });
         this.strikeHitDone = false;
+        this.invisT = 0;                      // attacking breaks invisibility
         audio.sfx('swing');
         input.consume('attack');
       } else if (input.pressed('parry')) {
@@ -220,6 +266,13 @@ export class Player {
         this.parryT = COMBAT.parryWindow;
         input.consume('parry');
       }
+    } else if (this.guarding && input.pressed('parry')) {
+      // shield up also grants the timing parry window
+      this.parryT = COMBAT.parryWindow;
+      input.consume('parry');
+    }
+    if (this.guarding) {
+      this.anim.set('parry');                 // held final pose = shield stance
     }
     if (this.striking) {
       // the strike carries a short lunge forward, closing duel distance
@@ -352,7 +405,7 @@ export class Player {
         e.riposteT = COMBAT.riposteWindow;
         e.onParrySuccess?.();
       } else {
-        e.hurt(1, this.facing, game);
+        e.hurt(this.dmgMul, this.facing, game);
       }
       break;
     }
@@ -444,6 +497,13 @@ export class Player {
     if (!e || !e.opened || e.open01 < 0.9) return false;
     if (Math.abs(this.feetX - (e.tx * T + T / 2)) > T * 0.7) return false;
     if (Math.abs(this.feetY - (e.ty + 1) * T) > T * 0.6) return false;
+    // some levels demand an item before they let you leave (level 1: the sword)
+    const need = game.level.def.needItem;
+    if (need && !this.hasItem(need) && !(need === 'sword' && this.hasSword)) {
+      game.showHint(L.needItemHint(L.itemNames[need] || need), 4.5);
+      audio.sfx('gateSlam');
+      return false;
+    }
     this.state = 'exit';
     this.exitT = 0;
     this.body.vx = 0;
@@ -615,6 +675,32 @@ export class Player {
           audio.sfx('checkpoint'); effects.glitter(px, py, '#41a8ff');
           game.showHint(L.valveKeyHint, 4.5);
           break;
+        case 'bow':
+          this.items.bow = true;
+          this.items.arrows = Math.min(BOW.maxArrows, (this.items.arrows || 0) + 8);
+          audio.sfx('potionBig'); effects.flash('#c9963c', 0.2); effects.glitter(px, py, '#c9963c');
+          game.showHint(L.bowHint, 5.5);
+          break;
+        case 'arrows':
+          this.items.arrows = Math.min(BOW.maxArrows, (this.items.arrows || 0) + 5);
+          audio.sfx('checkpoint'); effects.glitter(px, py, '#a88a5a');
+          game.showHint(L.arrowsHint(this.items.arrows), 3);
+          break;
+        case 'shield':
+          this.items.shield = true;
+          audio.sfx('potionBig'); effects.flash('#8d8272', 0.2); effects.glitter(px, py, '#c9963c');
+          game.showHint(L.shieldHint, 5.5);
+          break;
+        case 'strength':
+          this.strengthT = BUFFS.strength;
+          audio.sfx('potionBig'); effects.flash('#ff7a3a', 0.3); effects.glitter(px, py, '#ff7a3a');
+          game.showHint(L.strengthHint, 4);
+          break;
+        case 'invis':
+          this.invisT = BUFFS.invis;
+          audio.sfx('teleport'); effects.flash('#cfd5ff', 0.25); effects.glitter(px, py, '#cfd5ff');
+          game.showHint(L.invisHint, 4);
+          break;
       }
     }
     if (this.anim.done) { this.state = 'idle'; this.anim.set('idle'); }
@@ -674,9 +760,20 @@ export class Player {
   hurt(dmg, dir, type, game) {
     const b = this.body;
     if (!b.alive || b.iframes > 0 || this.godMode) return;
+    // the raised shield turns away frontal blows (attacks push you back,
+    // so a frontal hit arrives with dir opposite to your facing)
+    if (this.guarding && dir !== 0 && dir === -this.facing &&
+        type !== 'spikes' && type !== 'rubble' && type !== 'bomb' && type !== 'drown' && type !== 'poison') {
+      audio.sfx('clash');
+      effects.sparks(this.feetX + this.facing * 20, b.y + 28);
+      b.vx = dir * 120;
+      b.iframes = 0.25;
+      return;
+    }
     this.hp -= dmg;
     b.iframes = COMBAT.hurtIframes;
     audio.sfx('hurt');
+    rumble(0.6, 150);
     effects.sand(this.feetX, this.body.y + 30, 10);
     game.camera.shake(7, 0.25);
     if (this.hp <= 0) { this.die(type, game); return; }
@@ -698,6 +795,7 @@ export class Player {
     this.anim.set('die', { restart: true });
     this.armed = false;
     audio.sfx('die');
+    rumble(1, 400);
     if (type === 'spikes') effects.burst(this.feetX, this.feetY - 20, { n: 16, color: '#c8a06a', speed: 100 });
   }
 
@@ -725,6 +823,7 @@ export class Player {
 
     let alpha;
     if (this.state === 'exit') alpha = Math.max(0, 1 - this.exitT / 0.8);
+    else if (this.invisT > 0) alpha = 0.35 + (this.invisT < 2 ? 0.25 * Math.sin(this.invisT * 12) : 0);
 
     const pose = this.anim.pose();
     let flask;
@@ -735,5 +834,75 @@ export class Player {
       pal: PAL.hero, facing: this.facing, alpha, flask,
       animator: this.anim, sheet: 'hero',
     });
+
+    // shield on the forearm while guarding; bow silhouette when equipped
+    if (this.guarding) {
+      ctx.save();
+      ctx.globalAlpha = alpha ?? 1;
+      ctx.fillStyle = 'rgba(141,130,114,0.9)';
+      ctx.strokeStyle = '#c9963c';
+      ctx.lineWidth = 2.5;
+      const sx = this.feetX + this.facing * 16, sy = this.body.y + 26;
+      ctx.beginPath(); ctx.arc(sx, sy, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    } else if (this.activeWeapon === 'bow' && this.hasItem('bow') && this.body.alive) {
+      ctx.save();
+      ctx.globalAlpha = alpha ?? 1;
+      ctx.strokeStyle = '#c9963c';
+      ctx.lineWidth = 3;
+      const bx2 = this.feetX + this.facing * 13, by2 = this.body.y + 26;
+      ctx.beginPath();
+      ctx.arc(bx2, by2, 12, (this.facing > 0 ? -1 : Math.PI - 1) * 0.9, (this.facing > 0 ? 1 : Math.PI + 1) * 0.9);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
+// --- player arrows -----------------------------------------------------------
+export function updateArrows(game, dt) {
+  const T2 = T;
+  for (let i = game.arrows.length - 1; i >= 0; i--) {
+    const a = game.arrows[i];
+    a.t += dt;
+    if (a.stuck > 0) {
+      a.stuck -= dt;
+      if (a.stuck <= 0) game.arrows.splice(i, 1);
+      continue;
+    }
+    a.x += a.vx * dt;
+    a.y += 40 * dt * Math.min(1, a.t * 2);   // gentle drop over distance
+    const tx = Math.floor(a.x / T2), ty = Math.floor(a.y / T2);
+    if (game.level.solid(tx, ty) || a.t > 3) {
+      a.stuck = 2.5;                          // quivering in the wall
+      continue;
+    }
+    for (const e of game.enemies) {
+      if (!e.alive) continue;
+      const eb = e.body;
+      if (a.x > eb.x - 2 && a.x < eb.x + eb.w + 2 && a.y > eb.y && a.y < eb.y + eb.h) {
+        e.hurt(BOW.dmg * game.player.dmgMul, Math.sign(a.vx), game);
+        game.arrows.splice(i, 1);
+        break;
+      }
+    }
+  }
+}
+
+export function drawArrows(game, ctx) {
+  for (const a of game.arrows) {
+    const dir = Math.sign(a.vx) || 1;
+    const wob = a.stuck > 0 ? Math.sin(a.stuck * 25) * 2 : 0;
+    ctx.save();
+    ctx.translate(a.x, a.y + wob);
+    ctx.strokeStyle = '#d8c8a0';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(-dir * 14, 0); ctx.lineTo(dir * 4, 0); ctx.stroke();
+    ctx.fillStyle = '#e8e4d8';
+    ctx.beginPath(); ctx.moveTo(dir * 8, 0); ctx.lineTo(dir * 2, -3); ctx.lineTo(dir * 2, 3); ctx.fill();
+    ctx.strokeStyle = '#a86a4a';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(-dir * 14, -2); ctx.lineTo(-dir * 10, 0); ctx.moveTo(-dir * 14, 2); ctx.lineTo(-dir * 10, 0); ctx.stroke();
+    ctx.restore();
   }
 }

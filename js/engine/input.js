@@ -12,6 +12,7 @@ const KEYMAP = {
   KeyE: 'action',
   KeyF: 'flute',
   KeyI: 'inventory',
+  KeyQ: 'weapon',
   Enter: 'confirm',
   Escape: 'pause', KeyP: 'pause',
   KeyM: 'mute',
@@ -26,6 +27,8 @@ class Input {
     this.anyKey = false;
     this.virtualHeld = {}; // actions held by the demo-mode autopilot
     this.virtualEdge = {}; // which current edges came from the autopilot
+    this.padHeld = {};     // actions held by a physical gamepad
+    this.touchHeld = {};   // actions held by the on-screen touch controls
     window.addEventListener('keydown', (e) => this.onDown(e));
     window.addEventListener('keyup', (e) => this.onUp(e));
     window.addEventListener('blur', () => { this.held = {}; });
@@ -53,6 +56,31 @@ class Input {
     this.virtualEdge = {};
   }
 
+  // Physical gamepad and touch layers: same edge semantics as real keys —
+  // and they count as "real" input (anyKey), so they wake menus and can
+  // interrupt the demo, exactly like a keyboard press.
+  _setLayer(field, actions) {
+    const v = actions || {};
+    for (const a of Object.keys(v)) {
+      if (v[a] && !this[field][a]) {
+        this.edge[a] = true;
+        this.pressedAt[a] = performance.now();
+        this.anyKey = true;
+      }
+    }
+    this[field] = v;
+  }
+
+  setPad(actions) { this._setLayer('padHeld', actions); }
+  setTouch(actions) { this._setLayer('touchHeld', actions); }
+
+  // a bare screen tap acting as "confirm" (level cards, cutscenes, how-to)
+  pressTap() {
+    this.edge.confirm = true;
+    this.pressedAt.confirm = performance.now();
+    this.anyKey = true;
+  }
+
   onDown(e) {
     const a = KEYMAP[e.code];
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
@@ -70,7 +98,7 @@ class Input {
     if (a) this.held[a] = false;
   }
 
-  down(a) { return !!this.held[a] || !!this.virtualHeld[a]; }
+  down(a) { return !!this.held[a] || !!this.virtualHeld[a] || !!this.padHeld[a] || !!this.touchHeld[a]; }
   pressed(a) { return !!this.edge[a]; }
   // Was `a` pressed within the last `window` seconds? (jump buffering)
   buffered(a, window) {

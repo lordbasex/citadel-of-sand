@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Citadel of Sand — the Great Hourglass -->
+  <rect width="64" height="64" rx="14" fill="#171021"/>
+  <!-- faint arcane glow -->
+  <circle cx="32" cy="32" r="22" fill="#7a3fa0" opacity="0.16"/>
+  <!-- frame -->
+  <rect x="13" y="7" width="38" height="6" rx="3" fill="#c9963c"/>
+  <rect x="13" y="51" width="38" height="6" rx="3" fill="#c9963c"/>
+  <rect x="16" y="12" width="4" height="40" rx="2" fill="#8a6420"/>
+  <rect x="44" y="12" width="4" height="40" rx="2" fill="#8a6420"/>
+  <!-- glass -->
+  <path d="M21 13 h22 v3 c0 7 -7 11 -9 15 v2 c2 4 9 8 9 15 v3 h-22 v-3 c0 -7 7 -11 9 -15 v-2 c-2 -4 -9 -8 -9 -15 z"
+        fill="#bcd8ea" opacity="0.22"/>
+  <!-- sand: draining top bulb -->
+  <path d="M24 15 h16 c0 6 -6 9 -8 11 c-2 -2 -8 -5 -8 -11 z" fill="#e8c880"/>
+  <!-- falling stream -->
+  <rect x="30.8" y="27" width="2.4" height="15" fill="#e8c880"/>
+  <!-- sand: filling bottom bulb -->
+  <path d="M22 49 c2 -5 8 -7 10 -7 c2 0 8 2 10 7 z" fill="#e8c880"/>
+</svg>
